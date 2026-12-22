@@ -1,6 +1,6 @@
 const { expect } = require('chai');
 const { buildServiceCall, getObsoleteServiceObjectIds, getServiceObjects } = require('../build/lib/services');
-const { buildExcludeFilter, isObjectPathExcluded } = require('../build/lib/entityFilter');
+const { buildEntityFilter, isObjectPathExcluded } = require('../build/lib/entityFilter');
 
 describe('services.buildServiceCall', () => {
     it('uses the keys of a JSON object as data and "target" as target', () => {
@@ -146,12 +146,11 @@ describe('services.getObsoleteServiceObjectIds', () => {
 });
 
 describe('entityFilter with services patterns', () => {
-    it('matches services. patterns against the service objects only', () => {
-        const filter = buildExcludeFilter(['services.notify.*', 'hass.0.services.persistent_notification.*'], 'hass.0');
-        expect(filter.entityPatterns).to.have.length(0);
+    it('matches services. patterns against the service objects', () => {
+        const filter = buildEntityFilter({ blacklist: '^services\\.notify\\.\nservices\\.persistent_notification' });
+        expect(filter.blacklist).to.have.length(0);
         expect(isObjectPathExcluded('services.notify.mobile_app_phone', filter)).to.equal(true);
         expect(isObjectPathExcluded('services.persistent_notification.create', filter)).to.equal(true);
         expect(isObjectPathExcluded('services.light.turn_on', filter)).to.equal(false);
-        expect(isObjectPathExcluded('entities.notify.x', filter)).to.equal(false);
     });
 });

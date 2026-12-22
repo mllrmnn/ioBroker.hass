@@ -1,83 +1,75 @@
 const { expect } = require('chai');
 const {
-    isExcluded,
-    buildExcludeRegexps,
-    buildExcludeFilter,
+    buildEntityFilter,
+    buildEntityLabels,
     isEntityIdExcluded,
     isObjectPathExcluded,
+    splitPatterns,
+    usesLabels,
 } = require('../build/lib/entityFilter');
 
-describe('entityFilter.isExcluded', () => {
-    it('returns false for an empty pattern list', () => {
-        expect(isExcluded('switch.iob_anything', [])).to.equal(false);
+describe('entityFilter', () => {
+    it('splits lines, commas and semicolons and ignores comments', () => {
+        expect(splitPatterns('a;b, c\n# d, e\r\n\n f ')).to.deep.equal(['a', 'b', 'c', 'f']);
+        expect(splitPatterns(undefined)).to.deep.equal([]);
     });
 
-    it('matches a simple glob with leading wildcard', () => {
-        expect(isExcluded('switch.iob_shelly_xyz', buildExcludeRegexps(['*.iob_*']))).to.equal(true);
+    it('allows everything without patterns', () => {
+        const filter = buildEntityFilter({});
+        expect(isEntityIdExcluded('sensor.a', filter)).to.equal(false);
+        expect(usesLabels(filter)).to.equal(false);
     });
 
-    it('matches the bridge mirror naming pattern', () => {
-        expect(isExcluded('light.iob_ha_eg_wz1__e_licht_decke', buildExcludeRegexps(['*.iob_*__*']))).to.equal(true);
+    it('reports invalid patterns and uses the others', () => {
+        const filter = buildEntityFilter({ blacklist: '(;abc' });
+        expect(filter.errors).to.have.length(1);
+        expect(isEntityIdExcluded('sensor.abc', filter)).to.equal(true);
     });
 
-    it('handles entities that miss a required literal segment', () => {
-        // *.iob_*__* requires the literal `__` segment — entities without it do not match
-        const regexps = buildExcludeRegexps(['*.iob_*__*']);
-        expect(isExcluded('switch.iob_', regexps)).to.equal(false);
-        expect(isExcluded('switch.iob_foo', regexps)).to.equal(false);
-        // Naming-Convention safety: similarly named entities without `__` are safe
-        expect(isExcluded('sensor.scheune_temperatur', buildExcludeRegexps(['*.sc_*__*']))).to.equal(false);
+    it('excludes with unanchored regular expressions', () => {
+        const filter = buildEntityFilter({ blacklist: 'iob\n^switch\\.' });
+        expect(isEntityIdExcluded('sensor.iob_x', filter)).to.equal(true);
+        expect(isEntityIdExcluded('switch.a', filter)).to.equal(true);
+        expect(isEntityIdExcluded('sensor.switch_a', filter)).to.equal(false);
     });
 
-    it('matches multiple patterns (OR semantic)', () => {
-        const patterns = buildExcludeRegexps(['*.iob_*__*', '*.knx_*', '*.ha_*__*']);
-        expect(isExcluded('switch.knx_foo', patterns)).to.equal(true);
-        expect(isExcluded('switch.ha_eg_wz1__e_licht_decke', patterns)).to.equal(true);
-        expect(isExcluded('switch.something_else', patterns)).to.equal(false);
+    it('combines the whitelists with OR', () => {
+        const filter = buildEntityFilter({ whitelist: '^person\\.', labelWhitelist: '^sync$' });
+        expect(isEntityIdExcluded('person.a', filter)).to.equal(false);
+        expect(isEntityIdExcluded('light.a', filter, ['sync'])).to.equal(false);
+        expect(isEntityIdExcluded('light.b', filter, ['other'])).to.equal(true);
     });
 
-    it('is case sensitive', () => {
-        expect(isExcluded('switch.IOB_foo', buildExcludeRegexps(['*.iob_*']))).to.equal(false);
-        expect(isExcluded('switch.iob_foo', buildExcludeRegexps(['*.IOB_*']))).to.equal(false);
+    it('lets the label blacklist exclude whitelisted entities', () => {
+        const filter = buildEntityFilter({ whitelist: 'light', labelBlacklist: 'nosync' });
+        expect(isEntityIdExcluded('light.a', filter, ['nosync'])).to.equal(true);
     });
 
-    it('treats * as matching any characters including dots', () => {
-        // We use full entity_id including the leading domain, so this is fine.
-        expect(isExcluded('switch.iob_foo', buildExcludeRegexps(['*foo*']))).to.equal(true);
+    it('lets the label whitelist override entity blacklists unless switched off, but not path patterns', () => {
+        const config = { blacklist: 'light\nentities\\..*\\.brightness', labelWhitelist: 'sync' };
+        const on = buildEntityFilter(config);
+        expect(isEntityIdExcluded('light.a', on, ['sync'])).to.equal(false);
+        expect(isObjectPathExcluded('entities.light.a.brightness', on)).to.equal(true);
+        const whole = buildEntityFilter({ blacklist: '^entities\\.light\\.', labelWhitelist: 'sync' });
+        expect(isEntityIdExcluded('light.a', whole, ['sync'])).to.equal(true);
+
+        const off = buildEntityFilter({ ...config, labelWhitelistOverridesBlacklist: false });
+        expect(isEntityIdExcluded('light.a', off, ['sync'])).to.equal(true);
     });
 
-    it('escapes regex metacharacters in patterns', () => {
-        // `.` in pattern matches literal `.`, not "any char"
-        expect(isExcluded('switch.iob_foo', buildExcludeRegexps(['switch.iob_foo']))).to.equal(true);
-        expect(isExcluded('switchXiob_foo', buildExcludeRegexps(['switch.iob_foo']))).to.equal(false);
-    });
-});
-
-describe('entityFilter.buildExcludeFilter', () => {
-    it('matches entity_id patterns against entities only, never against object paths', () => {
-        const filter = buildExcludeFilter(['*battery*']);
-        expect(isEntityIdExcluded('sensor.phone_battery', filter)).to.equal(true);
-        expect(isEntityIdExcluded('light.kitchen', filter)).to.equal(false);
-        expect(isObjectPathExcluded('entities.light.kitchen.battery_level', filter)).to.equal(false);
+    it('applies path patterns to single objects only', () => {
+        const filter = buildEntityFilter({ blacklist: '^entities\\..*\\.device_class$\nbattery' });
+        expect(isObjectPathExcluded('entities.sensor.a.device_class', filter)).to.equal(true);
+        expect(isEntityIdExcluded('sensor.a', filter)).to.equal(false);
+        expect(isObjectPathExcluded('entities.sensor.a.battery_level', filter)).to.equal(false);
     });
 
-    it('excludes a whole entity with an object path pattern for its subtree', () => {
-        const filter = buildExcludeFilter(['entities.device_tracker.*']);
-        expect(isEntityIdExcluded('device_tracker.repeater_kue', filter)).to.equal(true);
-        expect(isEntityIdExcluded('sensor.repeater_kue', filter)).to.equal(false);
-    });
-
-    it('excludes single objects without excluding the entity', () => {
-        const filter = buildExcludeFilter(['entities.*.*.device_class']);
-        const entityId = 'sensor.hyper_2000_gt_solar_power1';
-        expect(isEntityIdExcluded(entityId, filter)).to.equal(false);
-        expect(isObjectPathExcluded(`entities.${entityId}.device_class`, filter)).to.equal(true);
-        expect(isObjectPathExcluded(`entities.${entityId}.state`, filter)).to.equal(false);
-    });
-
-    it('accepts object path patterns with the instance prefix', () => {
-        const filter = buildExcludeFilter(['hass.0.entities.sensor.foo.state_class'], 'hass.0');
-        expect(filter.entityPatterns).to.have.length(0);
-        expect(isObjectPathExcluded('entities.sensor.foo.state_class', filter)).to.equal(true);
+    it('maps label IDs and names to entities', () => {
+        const labels = buildEntityLabels(
+            [{ entity_id: 'light.a', labels: ['l1', 'l2'] }, { entity_id: 'light.b' }],
+            [{ label_id: 'l1', name: 'Sync' }],
+        );
+        expect(labels.get('light.a')).to.deep.equal(['l1', 'Sync', 'l2']);
+        expect(labels.has('light.b')).to.equal(false);
     });
 });

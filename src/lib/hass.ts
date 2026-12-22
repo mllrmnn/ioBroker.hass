@@ -248,6 +248,15 @@ export default class HASS extends EventEmitter {
         }
     }
 
+    /** Reads the label registry (label_id, name, ... of every label) */
+    getLabelRegistry(callback: (err: boolean | string | null, result?: any) => void): void {
+        if (!this._connected) {
+            callback('not connected');
+        } else {
+            this.sendCommand(this.socket, 'config/label_registry/list', callback);
+        }
+    }
+
     getPanels(callback: (err: boolean | string | null, result?: any) => void): void {
         if (!this._connected) {
             callback('not connected');

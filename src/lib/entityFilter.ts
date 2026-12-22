@@ -1,89 +1,137 @@
-/** Patterns starting with this prefix address ioBroker object paths instead of HASS entity_ids. */
+/**
+ * Regex filter for entities (by entity_id and by Home Assistant label).
+ *
+ * Blacklist patterns starting with `entities.` or `services.` (a leading `^` and `\.` are allowed too)
+ * address object ids without instance prefix, so single datapoints and services can be excluded.
+ */
+
+/** Prefix of the object paths of entities */
 export const OBJECT_PATH_PREFIX = 'entities.';
 
-/** Patterns starting with this prefix address the service objects (`services.<domain>.<service>`). */
-export const SERVICES_PATH_PREFIX = 'services.';
+const PATH_PATTERN = /^\^?(entities|services)\\?\./;
 
-const PATH_PREFIXES = [OBJECT_PATH_PREFIX, SERVICES_PATH_PREFIX];
-
-export interface ExcludeFilter {
-    /** Matched against the HASS entity_id, e.g. `sensor.iob_*` */
-    entityPatterns: RegExp[];
-    /** Matched against the object id without instance prefix, e.g. `entities.*.*.device_class` */
-    objectPatterns: RegExp[];
+export interface FilterConfig {
+    whitelist?: string;
+    blacklist?: string;
+    labelWhitelist?: string;
+    labelBlacklist?: string;
+    labelWhitelistOverridesBlacklist?: boolean;
 }
 
-/**
- * Returns true if entityId matches any of the supplied glob patterns.
- * Glob syntax: `*` is the only wildcard and matches any sequence of characters
- * (including dots). All other characters are matched literally (regex
- * metacharacters are escaped). Matching is case-sensitive and anchored to
- * the full entity_id.
- *
- * An empty patterns array always returns false.
- */
-export function isExcluded(entityId: string, patterns: RegExp[]): boolean {
-    if (!patterns?.length) {
-        return false;
-    }
-    for (const pattern of patterns) {
-        if (pattern.test(entityId)) {
-            return true;
-        }
-    }
-    return false;
+export interface EntityFilter {
+    whitelist: RegExp[];
+    blacklist: RegExp[];
+    /** Blacklist patterns for object ids without instance prefix */
+    pathBlacklist: RegExp[];
+    labelWhitelist: RegExp[];
+    labelBlacklist: RegExp[];
+    labelWhitelistOverridesBlacklist: boolean;
+    /** Messages about patterns that are no valid regular expressions */
+    errors: string[];
 }
 
-export function buildExcludeRegexps(patterns: string[]): RegExp[] {
-    if (!patterns?.length) {
-        return [];
-    }
-    return patterns.map(pattern => {
-        const escaped = pattern.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*');
-        return new RegExp(`^${escaped}$`);
-    });
+/** Labels (IDs and names) by entity_id */
+export type EntityLabels = Map<string, string[]>;
+
+/** Splits the configured list: one pattern per line, or separated by comma or semicolon */
+export function splitPatterns(value: string | undefined): string[] {
+    return String(value || '')
+        .split(/\r?\n/)
+        .filter(line => !line.trim().startsWith('#'))
+        .flatMap(line => line.split(/[,;]/))
+        .map(entry => entry.trim())
+        .filter(entry => !!entry);
 }
 
-/**
- * Splits the configured glob patterns into entity_id patterns and object path patterns.
- * Only patterns starting with `entities.` or `services.` (optionally with the instance prefix, e.g.
- * `hass.0.entities.`) are matched against object paths. This way entity_id patterns
- * like `*battery*` keep excluding entities only and never drop attributes of other entities.
- */
-export function buildExcludeFilter(patterns: string[], namespace?: string): ExcludeFilter {
-    const entityPatterns: string[] = [];
-    const objectPatterns: string[] = [];
-    for (let pattern of patterns || []) {
-        if (namespace && PATH_PREFIXES.some(prefix => pattern.startsWith(`${namespace}.${prefix}`))) {
-            pattern = pattern.substring(namespace.length + 1);
+export function buildEntityFilter(config: FilterConfig): EntityFilter {
+    const errors: string[] = [];
+    const compile = (value: string | undefined, name: string): RegExp[] => {
+        const result: RegExp[] = [];
+        for (const entry of splitPatterns(value)) {
+            try {
+                result.push(new RegExp(entry));
+            } catch (err) {
+                errors.push(`Invalid ${name} regex "${entry}": ${(err as Error).message}`);
+            }
         }
-        if (PATH_PREFIXES.some(prefix => pattern.startsWith(prefix))) {
-            objectPatterns.push(pattern);
-        } else {
-            entityPatterns.push(pattern);
-        }
-    }
+        return result;
+    };
+    const blacklist = compile(config.blacklist, 'blacklist');
+
     return {
-        entityPatterns: buildExcludeRegexps(entityPatterns),
-        objectPatterns: buildExcludeRegexps(objectPatterns),
+        whitelist: compile(config.whitelist, 'whitelist'),
+        blacklist: blacklist.filter(regex => !PATH_PATTERN.test(regex.source)),
+        pathBlacklist: blacklist.filter(regex => PATH_PATTERN.test(regex.source)),
+        labelWhitelist: compile(config.labelWhitelist, 'labelWhitelist'),
+        labelBlacklist: compile(config.labelBlacklist, 'labelBlacklist'),
+        labelWhitelistOverridesBlacklist: config.labelWhitelistOverridesBlacklist !== false,
+        errors,
     };
 }
 
+/** True if the labels of the entities have to be read from Home Assistant */
+export function usesLabels(filter: EntityFilter): boolean {
+    return !!(filter.labelWhitelist.length || filter.labelBlacklist.length);
+}
+
+const matches = (patterns: RegExp[], value: string): boolean => patterns.some(regex => regex.test(value));
+
+const matchesLabel = (patterns: RegExp[], labels: string[]): boolean => labels.some(label => matches(patterns, label));
+
+/** True if a label whitelist match of this entity switches the blacklists off */
+function isOverridden(filter: EntityFilter, labels: string[]): boolean {
+    return filter.labelWhitelistOverridesBlacklist && matchesLabel(filter.labelWhitelist, labels);
+}
+
 /**
- * An entity is excluded if an entity_id pattern matches or an object path pattern
- * matches its channel `entities.<entity_id>` (e.g. `entities.device_tracker.*`).
+ * The whitelists are combined with OR (both empty: everything is allowed), every blacklist match excludes.
  */
-export function isEntityIdExcluded(entityId: string, filter: ExcludeFilter): boolean {
-    return (
-        isExcluded(entityId, filter.entityPatterns) ||
-        isExcluded(`${OBJECT_PATH_PREFIX}${entityId}`, filter.objectPatterns)
-    );
+export function isEntityIdExcluded(entityId: string, filter: EntityFilter, labels: string[] = []): boolean {
+    const hasWhitelist = filter.whitelist.length > 0 || filter.labelWhitelist.length > 0;
+    if (hasWhitelist && !matches(filter.whitelist, entityId) && !matchesLabel(filter.labelWhitelist, labels)) {
+        return true;
+    }
+    // Path patterns name objects explicitly, so a label does not override them
+    if (matches(filter.pathBlacklist, `${OBJECT_PATH_PREFIX}${entityId}`)) {
+        return true;
+    }
+    if (isOverridden(filter, labels)) {
+        return false;
+    }
+    return matches(filter.blacklist, entityId) || matchesLabel(filter.labelBlacklist, labels);
 }
 
 /**
  * Returns true if a single object (state, attribute or service) is excluded.
  * The path is the object id without instance prefix, e.g. `entities.sensor.foo.device_class`.
  */
-export function isObjectPathExcluded(path: string, filter: ExcludeFilter): boolean {
-    return isExcluded(path, filter.objectPatterns);
+export function isObjectPathExcluded(path: string, filter: EntityFilter): boolean {
+    return matches(filter.pathBlacklist, path);
+}
+
+/** Builds the labels of the entities from the entity and label registry of Home Assistant */
+export function buildEntityLabels(entityRegistry: unknown, labelRegistry: unknown): EntityLabels {
+    const names = new Map<string, string>();
+    for (const label of Array.isArray(labelRegistry) ? labelRegistry : []) {
+        if (label?.label_id && label.name) {
+            names.set(label.label_id, label.name);
+        }
+    }
+
+    const result: EntityLabels = new Map();
+    for (const entity of Array.isArray(entityRegistry) ? entityRegistry : []) {
+        if (typeof entity?.entity_id !== 'string' || !Array.isArray(entity.labels)) {
+            continue;
+        }
+        const labels: string[] = [];
+        for (const id of entity.labels) {
+            labels.push(id);
+            const name = names.get(id);
+            if (name) {
+                labels.push(name);
+            }
+        }
+        result.set(entity.entity_id, labels);
+    }
+    return result;
 }

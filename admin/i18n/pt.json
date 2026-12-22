@@ -1,7 +1,4 @@
 {
-    "Cleanup excluded entities on adapter start": "Limpeza de entidades excluídas na inicialização do adaptador",
-    "Exclude patterns (one per line)": "Padrões de exclusão (um por linha)",
-    "Glob patterns, * wildcard. Lines starting with # are comments. Empty = filter off.": "Padrões glob, * como wildcard. Linhas começando com # são comentários. Vazio = filtro desligado.",
     "Home assistant IP": "IP do assistente doméstico",
     "Home assistant WS Port": "Assistente doméstico Porta WS",
     "Password": "Senha",
@@ -10,9 +7,23 @@
     "Secure": "HTTPS?",
     "Verbose filter logging": "Registro detalhado do filtro",
     "When enabled, log each excluded entity_id individually during the initial adapter sync (requires loglevel info or debug).": "Quando ativado, cada entity_id excluído é registrado individualmente durante a sincronização inicial do adaptador (requer loglevel info ou debug).",
-    "When enabled, on each adapter start delete existing objects under entities.* whose entity_id matches the exclude patterns. Objects with custom adapter config (history/influxdb/sql) are kept and logged.": "Quando ativado, a cada inicialização do adaptador, os objetos existentes em entities.* cujo entity_id corresponde aos padrões de exclusão são excluídos. Os objetos com configuração de adaptador personalizada (history/influxdb/sql) são mantidos e registrados.",
     "Ignore certificate errors": "Ignorar erros de certificado",
     "Accept self-signed or otherwise untrusted certificates of Home Assistant. Use only in trusted networks.": "Aceitar certificados autoassinados ou não confiáveis do Home Assistant. Use apenas em redes confiáveis.",
     "Create objects for all services": "Criar objetos para todos os serviços",
-    "Creates an object for every service of Home Assistant under services.<domain>.<service>, also for services of integrations. Write a JSON string with the service data to call it.": "Cria um objeto para cada serviço do Home Assistant em services.<domain>.<service>, também para serviços de integrações. Escreva uma string JSON com os dados do serviço para chamá-lo."
+    "Creates an object for every service of Home Assistant under services.<domain>.<service>, also for services of integrations. Write a JSON string with the service data to call it.": "Cria um objeto para cada serviço do Home Assistant em services.<domain>.<service>, também para serviços de integrações. Escreva uma string JSON com os dados do serviço para chamá-lo.",
+    "Regular expressions, one per line (or separated by comma or semicolon). Lines starting with # are comments.": "Expressões regulares, uma por linha (ou separadas por vírgula ou ponto e vírgula). Linhas que começam por # são comentários.",
+    "Entity whitelist": "Lista branca de entidades",
+    "Only matching entity_ids are synchronized (together with the label whitelist). Empty = no restriction.": "Apenas os entity_id correspondentes são sincronizados (junto com a lista branca de etiquetas). Vazio = sem restrição.",
+    "Entity blacklist": "Lista negra de entidades",
+    "Matching entity_ids are not synchronized. Lines starting with \"entities.\" or \"services.\" exclude single objects.": "Os entity_id correspondentes não são sincronizados. Linhas que começam por \"entities.\" ou \"services.\" excluem objetos individuais.",
+    "Label whitelist": "Lista branca de etiquetas",
+    "Entities with a matching Home Assistant label are synchronized.": "Entidades com uma etiqueta do Home Assistant correspondente são sincronizadas.",
+    "Label blacklist": "Lista negra de etiquetas",
+    "Entities with a matching Home Assistant label are not synchronized.": "Entidades com uma etiqueta do Home Assistant correspondente não são sincronizadas.",
+    "Label whitelist overrides blacklists": "A lista branca de etiquetas prevalece sobre as listas negras",
+    "Write all entities to host.all_entities": "Escrever todas as entidades em host.all_entities",
+    "JSON list of all entity_ids of Home Assistant, helps to build the filters.": "Lista JSON de todos os entity_id do Home Assistant, ajuda a criar os filtros.",
+    "Write synchronized entities to host.synced_entities": "Escrever as entidades sincronizadas em host.synced_entities",
+    "JSON list of the entity_ids that pass the filters.": "Lista JSON dos entity_id que passam pelos filtros.",
+    "An entity matched by the label whitelist is synchronized even if a blacklist matches. Lines starting with \"entities.\" or \"services.\" always apply.": "Uma entidade da lista branca de etiquetas é sincronizada mesmo que uma lista negra corresponda. Linhas que começam por \"entities.\" ou \"services.\" aplicam-se sempre."
 }

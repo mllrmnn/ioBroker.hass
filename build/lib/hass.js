@@ -215,6 +215,15 @@ class HASS extends node_events_1.EventEmitter {
             this.sendCommand(this.socket, 'config/device_registry/list', callback);
         }
     }
+    /** Reads the label registry (label_id, name, ... of every label) */
+    getLabelRegistry(callback) {
+        if (!this._connected) {
+            callback('not connected');
+        }
+        else {
+            this.sendCommand(this.socket, 'config/label_registry/list', callback);
+        }
+    }
     getPanels(callback) {
         if (!this._connected) {
             callback('not connected');

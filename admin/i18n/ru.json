@@ -1,7 +1,4 @@
 {
-    "Cleanup excluded entities on adapter start": "Удалите исключенные объекты при запуске адаптера.",
-    "Exclude patterns (one per line)": "Шаблоны исключения (по одному на строку)",
-    "Glob patterns, * wildcard. Lines starting with # are comments. Empty = filter off.": "Glob-шаблоны, * — подстановочный знак. Строки, начинающиеся с #, являются комментариями. Пусто = фильтр выключен.",
     "Home assistant IP": "Домашний помощник IP",
     "Home assistant WS Port": "Домашний помощник WS Порт",
     "Password": "Пароль",
@@ -10,9 +7,23 @@
     "Secure": "HTTPS?",
     "Verbose filter logging": "Подробное логирование фильтра",
     "When enabled, log each excluded entity_id individually during the initial adapter sync (requires loglevel info or debug).": "Когда включено, каждый исключённый entity_id логируется отдельно во время начальной синхронизации адаптера (требуется loglevel info или debug).",
-    "When enabled, on each adapter start delete existing objects under entities.* whose entity_id matches the exclude patterns. Objects with custom adapter config (history/influxdb/sql) are kept and logged.": "При включении этой функции при каждом запуске адаптера удалять существующие объекты в папке entities.*, чей entity_id соответствует шаблонам исключения. Объекты с пользовательской конфигурацией адаптера (history/influxdb/sql) сохраняются и записываются в журнал.",
     "Ignore certificate errors": "Игнорировать ошибки сертификата",
     "Accept self-signed or otherwise untrusted certificates of Home Assistant. Use only in trusted networks.": "Принимать самоподписанные или иным образом недоверенные сертификаты Home Assistant. Используйте только в доверенных сетях.",
     "Create objects for all services": "Создать объекты для всех сервисов",
-    "Creates an object for every service of Home Assistant under services.<domain>.<service>, also for services of integrations. Write a JSON string with the service data to call it.": "Создаёт объект для каждого сервиса Home Assistant в services.<domain>.<service>, в том числе для сервисов интеграций. Чтобы вызвать сервис, запишите JSON-строку с данными сервиса."
+    "Creates an object for every service of Home Assistant under services.<domain>.<service>, also for services of integrations. Write a JSON string with the service data to call it.": "Создаёт объект для каждого сервиса Home Assistant в services.<domain>.<service>, в том числе для сервисов интеграций. Чтобы вызвать сервис, запишите JSON-строку с данными сервиса.",
+    "Regular expressions, one per line (or separated by comma or semicolon). Lines starting with # are comments.": "Регулярные выражения, по одному в строке (или через запятую или точку с запятой). Строки, начинающиеся с #, — комментарии.",
+    "Entity whitelist": "Белый список сущностей",
+    "Only matching entity_ids are synchronized (together with the label whitelist). Empty = no restriction.": "Синхронизируются только совпадающие entity_id (вместе с белым списком меток). Пусто = без ограничений.",
+    "Entity blacklist": "Чёрный список сущностей",
+    "Matching entity_ids are not synchronized. Lines starting with \"entities.\" or \"services.\" exclude single objects.": "Совпадающие entity_id не синхронизируются. Строки, начинающиеся с \"entities.\" или \"services.\", исключают отдельные объекты.",
+    "Label whitelist": "Белый список меток",
+    "Entities with a matching Home Assistant label are synchronized.": "Сущности с совпадающей меткой Home Assistant синхронизируются.",
+    "Label blacklist": "Чёрный список меток",
+    "Entities with a matching Home Assistant label are not synchronized.": "Сущности с совпадающей меткой Home Assistant не синхронизируются.",
+    "Label whitelist overrides blacklists": "Белый список меток важнее чёрных списков",
+    "Write all entities to host.all_entities": "Записывать все сущности в host.all_entities",
+    "JSON list of all entity_ids of Home Assistant, helps to build the filters.": "JSON-список всех entity_id Home Assistant, помогает составлять фильтры.",
+    "Write synchronized entities to host.synced_entities": "Записывать синхронизированные сущности в host.synced_entities",
+    "JSON list of the entity_ids that pass the filters.": "JSON-список entity_id, прошедших фильтры.",
+    "An entity matched by the label whitelist is synchronized even if a blacklist matches. Lines starting with \"entities.\" or \"services.\" always apply.": "Сущность из белого списка меток синхронизируется, даже если совпадает чёрный список. Строки, начинающиеся с \"entities.\" или \"services.\", действуют всегда."
 }

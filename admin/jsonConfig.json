@@ -62,11 +62,63 @@
         "_divider3": {
             "type": "divider"
         },
-        "excludePatterns": {
+        "_filterHint": {
+            "type": "staticText",
+            "text": "Regular expressions, one per line (or separated by comma or semicolon). Lines starting with # are comments.",
+            "xs": 12,
+            "sm": 12,
+            "md": 12,
+            "lg": 12,
+            "xl": 12
+        },
+        "whitelist": {
             "type": "text",
-            "label": "Exclude patterns (one per line)",
-            "help": "Glob patterns, * wildcard. Lines starting with # are comments. Empty = filter off.",
-            "minRows": 6,
+            "label": "Entity whitelist",
+            "help": "Only matching entity_ids are synchronized (together with the label whitelist). Empty = no restriction.",
+            "minRows": 4,
+            "xs": 12,
+            "sm": 12,
+            "md": 6,
+            "lg": 6,
+            "xl": 6
+        },
+        "blacklist": {
+            "type": "text",
+            "label": "Entity blacklist",
+            "help": "Matching entity_ids are not synchronized. Lines starting with \"entities.\" or \"services.\" exclude single objects.",
+            "minRows": 4,
+            "xs": 12,
+            "sm": 12,
+            "md": 6,
+            "lg": 6,
+            "xl": 6
+        },
+        "labelWhitelist": {
+            "type": "text",
+            "label": "Label whitelist",
+            "help": "Entities with a matching Home Assistant label are synchronized.",
+            "minRows": 4,
+            "xs": 12,
+            "sm": 12,
+            "md": 6,
+            "lg": 6,
+            "xl": 6
+        },
+        "labelBlacklist": {
+            "type": "text",
+            "label": "Label blacklist",
+            "help": "Entities with a matching Home Assistant label are not synchronized.",
+            "minRows": 4,
+            "xs": 12,
+            "sm": 12,
+            "md": 6,
+            "lg": 6,
+            "xl": 6
+        },
+        "labelWhitelistOverridesBlacklist": {
+            "type": "checkbox",
+            "label": "Label whitelist overrides blacklists",
+            "help": "An entity matched by the label whitelist is synchronized even if a blacklist matches. Lines starting with \"entities.\" or \"services.\" always apply.",
             "xs": 12,
             "sm": 12,
             "md": 12,
@@ -83,10 +135,20 @@
             "lg": 12,
             "xl": 12
         },
-        "cleanupExcludedOnStart": {
+        "exposeAllEntitiesJson": {
             "type": "checkbox",
-            "label": "Cleanup excluded entities on adapter start",
-            "help": "When enabled, on each adapter start delete existing objects under entities.* whose entity_id matches the exclude patterns. Objects with custom adapter config (history/influxdb/sql) are kept and logged.",
+            "label": "Write all entities to host.all_entities",
+            "help": "JSON list of all entity_ids of Home Assistant, helps to build the filters.",
+            "xs": 12,
+            "sm": 12,
+            "md": 12,
+            "lg": 12,
+            "xl": 12
+        },
+        "exposeSyncedEntitiesJson": {
+            "type": "checkbox",
+            "label": "Write synchronized entities to host.synced_entities",
+            "help": "JSON list of the entity_ids that pass the filters.",
             "xs": 12,
             "sm": 12,
             "md": 12,

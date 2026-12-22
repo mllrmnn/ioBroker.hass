@@ -1,7 +1,4 @@
 {
-    "Cleanup excluded entities on adapter start": "适配器启动时清理排除的实体",
-    "Exclude patterns (one per line)": "排除模式（每行一个）",
-    "Glob patterns, * wildcard. Lines starting with # are comments. Empty = filter off.": "Glob 模式，* 通配符。以 # 开头的行是注释。为空 = 过滤器关闭。",
     "Home assistant IP": "家庭助理IP：",
     "Home assistant WS Port": "家庭助理 WS 端口：",
     "Password": "密码：",
@@ -10,9 +7,23 @@
     "Secure": "HTTPS？",
     "Verbose filter logging": "详细过滤器日志",
     "When enabled, log each excluded entity_id individually during the initial adapter sync (requires loglevel info or debug).": "启用后，在适配器初始同步期间单独记录每个被排除的 entity_id（需要日志级别 info 或 debug）。",
-    "When enabled, on each adapter start delete existing objects under entities.* whose entity_id matches the exclude patterns. Objects with custom adapter config (history/influxdb/sql) are kept and logged.": "启用此功能后，每次适配器启动时，都会删除 entities.* 下 entity_id 与排除模式匹配的现有对象。具有自定义适配器配置（history/influxdb/sql）的对象将被保留并记录。",
     "Ignore certificate errors": "忽略证书错误",
     "Accept self-signed or otherwise untrusted certificates of Home Assistant. Use only in trusted networks.": "接受 Home Assistant 的自签名或其他不受信任的证书。仅在受信任的网络中使用。",
     "Create objects for all services": "为所有服务创建对象",
-    "Creates an object for every service of Home Assistant under services.<domain>.<service>, also for services of integrations. Write a JSON string with the service data to call it.": "在 services.<domain>.<service> 下为 Home Assistant 的每个服务创建一个对象，包括集成的服务。写入包含服务数据的 JSON 字符串即可调用该服务。"
+    "Creates an object for every service of Home Assistant under services.<domain>.<service>, also for services of integrations. Write a JSON string with the service data to call it.": "在 services.<domain>.<service> 下为 Home Assistant 的每个服务创建一个对象，包括集成的服务。写入包含服务数据的 JSON 字符串即可调用该服务。",
+    "Regular expressions, one per line (or separated by comma or semicolon). Lines starting with # are comments.": "正则表达式，每行一个（或用逗号、分号分隔）。以 # 开头的行是注释。",
+    "Entity whitelist": "实体白名单",
+    "Only matching entity_ids are synchronized (together with the label whitelist). Empty = no restriction.": "仅同步匹配的 entity_id（与标签白名单一起）。留空 = 不限制。",
+    "Entity blacklist": "实体黑名单",
+    "Matching entity_ids are not synchronized. Lines starting with \"entities.\" or \"services.\" exclude single objects.": "匹配的 entity_id 不会同步。以 \"entities.\" 或 \"services.\" 开头的行用于排除单个对象。",
+    "Label whitelist": "标签白名单",
+    "Entities with a matching Home Assistant label are synchronized.": "同步带有匹配 Home Assistant 标签的实体。",
+    "Label blacklist": "标签黑名单",
+    "Entities with a matching Home Assistant label are not synchronized.": "不同步带有匹配 Home Assistant 标签的实体。",
+    "Label whitelist overrides blacklists": "标签白名单优先于黑名单",
+    "Write all entities to host.all_entities": "将所有实体写入 host.all_entities",
+    "JSON list of all entity_ids of Home Assistant, helps to build the filters.": "Home Assistant 所有 entity_id 的 JSON 列表，便于编写过滤规则。",
+    "Write synchronized entities to host.synced_entities": "将已同步实体写入 host.synced_entities",
+    "JSON list of the entity_ids that pass the filters.": "通过过滤器的 entity_id 的 JSON 列表。",
+    "An entity matched by the label whitelist is synchronized even if a blacklist matches. Lines starting with \"entities.\" or \"services.\" always apply.": "标签白名单匹配的实体即使命中黑名单也会同步。以 \"entities.\" 或 \"services.\" 开头的行始终生效。"
 }

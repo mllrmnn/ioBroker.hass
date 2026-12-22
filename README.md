@@ -150,58 +150,10 @@ Enable **Secure** if Home Assistant is reachable via HTTPS. If Home Assistant us
 - enable **Ignore certificate errors**. The certificate of Home Assistant is then not verified at all, so use this only in trusted networks, or
 - keep the verification and let Node.js trust the CA store of your operating system (where your own CA is installed): `iobroker object extend system.adapter.hass.0 '{"common":{"nodeProcessParams":["--use-system-ca"]}}'`
 
-## Entity exclude filter
+## Sync filtering and cleanup
 
-Optionally, restrict which Home Assistant entities are synchronised into ioBroker.
-
-Each non-empty, non-comment line in the **Exclude patterns** field is a glob
-(only `*` is a wildcard and matches any sequence of characters, including `.`).
-Matching is case-sensitive and anchored to the full id. There are two kinds of patterns:
-
-- **Entity patterns** (all patterns not starting with `entities.` or `services.`) are matched
-  against the full `entity_id` (e.g. `switch.living_room`) only.
-- **Object path patterns** start with `entities.` or `services.` and are matched against the
-  ioBroker object id without the instance prefix (e.g.
-  `entities.sensor.living_room_temperature.device_class` or `services.notify.*`). The instance prefix
-  may be included (e.g. `hass.0.entities.…`), so ids copied from the object
-  browser work as well.
-
-An entity that matches an entity pattern, or whose channel `entities.<entity_id>`
-matches an object path pattern, is:
-
-- skipped when objects are created or updated (initial sync and re-syncs)
-- ignored when its state changes in HASS (no state writes triggered in ioBroker)
-
-A single state, attribute or service object that matches an object path pattern
-is skipped individually. This can be used to drop noisy attributes such as
-`device_class` or `state_class` without dropping the sensor itself. Entity
-patterns never match object paths: `*battery*` drops battery entities, but not
-the `battery_level` attribute of other entities.
-
-Lines starting with `#` are treated as comments.
-
-Examples:
-
-```
-# Drop every entity whose name starts with `iob_`, regardless of domain:
-*.iob_*
-
-# Drop sensors only:
-sensor.iob_*
-
-# Drop a whole ioBroker object subtree:
-entities.device_tracker.*
-
-# Drop noisy attributes from all synced entities while keeping the main state:
-entities.*.*.device_class
-entities.*.*.state_class
-```
-
-Tick **Verbose filter logging** to log every excluded `entity_id` individually
-during the first sync (requires adapter loglevel `info` or `debug`). Subsequent
-re-syncs only emit the aggregate count to keep the log clean.
-
-An empty pattern list leaves the adapter behaviour identical to previous versions.
+Entities can be filtered with regular expressions by `entity_id` and by Home Assistant label. Objects that
+are not synchronized anymore are deleted. See [docs/sync-filtering.md](docs/sync-filtering.md).
 
 ## Large installations
 
@@ -218,6 +170,12 @@ with object path patterns (see above).
 -->
 
 ## Changelog
+### **WORK IN PROGRESS**
+
+- (fork) **Breaking change** (fork): the glob **Exclude patterns** are replaced by regex whitelists and blacklists for entity_ids and labels
+- (fork) Obsolete objects are deleted after a warmup and stable snapshots, objects with custom settings are kept
+- (fork) Optional JSON states `host.all_entities` and `host.synced_entities`
+
 ### 2.4.1 (2026-12-18)
 
 - (GermanBluefox) New option "Group entities by Home Assistant device": the entities of a device are created below a device object `entities.<device_id>` (default off, the object IDs stay unchanged). Switching the option changes the object IDs (#245)

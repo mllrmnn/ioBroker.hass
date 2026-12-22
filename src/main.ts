@@ -1,6 +1,15 @@
 import { Adapter, type AdapterOptions } from '@iobroker/adapter-core';
 import HASS from './lib/hass';
-import { buildExcludeFilter, isEntityIdExcluded, isObjectPathExcluded, type ExcludeFilter } from './lib/entityFilter';
+import {
+    buildEntityFilter,
+    buildEntityLabels,
+    isEntityIdExcluded,
+    isObjectPathExcluded,
+    usesLabels,
+    type EntityFilter,
+    type EntityLabels,
+} from './lib/entityFilter';
+import { DeleteGuard, getObsoleteEntityObjectIds } from './lib/cleanup';
 import {
     applyHassObject,
     getBooleanSensorRole,
@@ -25,9 +34,17 @@ interface HassAdapterConfig {
     password: string;
     secure: boolean;
     ignoreCertificateErrors: boolean;
-    excludePatterns: RegExp[];
+    /** Regex lists, see lib/entityFilter */
+    whitelist: string;
+    blacklist: string;
+    labelWhitelist: string;
+    labelBlacklist: string;
+    labelWhitelistOverridesBlacklist: boolean;
     verboseFilterLog: boolean;
-    cleanupExcludedOnStart: boolean;
+    /** Write all entity_ids of Home Assistant to host.all_entities */
+    exposeAllEntitiesJson: boolean;
+    /** Write the synchronized entity_ids to host.synced_entities */
+    exposeSyncedEntitiesJson: boolean;
     /** Create objects for all services of Home Assistant under services.<domain>.<service> */
     serviceObjects: boolean;
     /** Put the entities of a Home Assistant device under entities.<device_id> */
@@ -70,6 +87,9 @@ const mapTypes: Record<string, ioBroker.CommonType> = {
 };
 
 const skipServices: string[] = ['persistent_notification'];
+
+/** Time until the next synchronization if obsolete objects could not be deleted yet */
+const SYNC_RETRY_MS = 15000;
 
 function getRoleForState(entity: HassEntity): string {
     const domain = entity.domain || entity.entity_id.split('.')[0];
@@ -229,7 +249,15 @@ class HassAdapter extends Adapter {
     private delayTimeout: ReturnType<typeof setTimeout> | null = null;
     private syncDebounceTimeout: ReturnType<typeof setTimeout> | null = null;
     private stopped: boolean = false;
-    private excludeFilter: ExcludeFilter = { entityPatterns: [], objectPatterns: [] };
+    private entityFilter: EntityFilter = buildEntityFilter({});
+    /** Labels by entity_id (only with label filters), updated with every synchronization */
+    private entityLabels: EntityLabels = new Map();
+    /** False if the labels could not be read in the current synchronization */
+    private labelsComplete: boolean = true;
+    private readonly deleteGuard = new DeleteGuard();
+    private retryTimeout: ReturnType<typeof setTimeout> | null = null;
+    /** Synchronized entity_ids for host.synced_entities */
+    private syncedEntityIds: string[] = [];
     private initialSyncCompleted: boolean = false;
     /** Number of synchronizations running (from the get_states request until the states are written) */
     private syncsRunning: number = 0;
@@ -272,7 +300,7 @@ class HassAdapter extends Adapter {
         );
     }
 
-    private readRegistry(read: 'getEntityRegistry' | 'getDeviceRegistry'): Promise<unknown> {
+    private readRegistry(read: 'getEntityRegistry' | 'getDeviceRegistry' | 'getLabelRegistry'): Promise<unknown> {
         return new Promise((resolve, reject) =>
             this.hass![read]((err, result) => (err ? reject(new Error(String(err))) : resolve(result))),
         );
@@ -284,6 +312,7 @@ class HassAdapter extends Adapter {
      * the objects of the grouped entities would be moved or deleted.
      */
     private async loadDeviceRegistries(): Promise<boolean> {
+        await this.loadEntityLabels();
         if (!this.config.groupByDevice) {
             return true;
         }
@@ -304,6 +333,39 @@ class HassAdapter extends Adapter {
         }
     }
 
+    /**
+     * Reads the labels of the entities if there are label filters. If that fails, the labels of the
+     * last synchronization are used and nothing is deleted.
+     */
+    private async loadEntityLabels(): Promise<void> {
+        this.labelsComplete = true;
+        if (!usesLabels(this.entityFilter)) {
+            return;
+        }
+        try {
+            const entityRegistry = await this.readRegistry('getEntityRegistry');
+            const labelRegistry = await this.readRegistry('getLabelRegistry');
+            this.entityLabels = buildEntityLabels(entityRegistry, labelRegistry);
+        } catch (err) {
+            this.labelsComplete = false;
+            if (!this.stopped) {
+                this.log.warn(`Cannot read the labels of Home Assistant: ${(err as Error).message}`);
+            }
+        }
+    }
+
+    private scheduleSyncRetry(): void {
+        if (this.retryTimeout || this.stopped) {
+            return;
+        }
+        this.retryTimeout = setTimeout(() => {
+            this.retryTimeout = null;
+            if (!this.stopped && this.hassConnected) {
+                this.debouncedSync();
+            }
+        }, SYNC_RETRY_MS);
+    }
+
     private debouncedSync(callback?: () => void): void {
         if (this.syncDebounceTimeout) {
             clearTimeout(this.syncDebounceTimeout);
@@ -318,6 +380,7 @@ class HassAdapter extends Adapter {
                 if (this.stopped || err) {
                     if (err) {
                         this.log.error(`Cannot read states during resync: ${err}`);
+                        this.scheduleSyncRetry();
                     }
                     void this.endSync();
                     return;
@@ -326,6 +389,7 @@ class HassAdapter extends Adapter {
                     if (this.stopped || err) {
                         if (err) {
                             this.log.error(`Cannot read services during resync: ${err}`);
+                            this.scheduleSyncRetry();
                         }
                         await this.endSync();
                         return;
@@ -353,12 +417,12 @@ class HassAdapter extends Adapter {
     }
 
     private isEntityExcluded(entityId: string): boolean {
-        return isEntityIdExcluded(entityId, this.excludeFilter);
+        return isEntityIdExcluded(entityId, this.entityFilter, this.entityLabels.get(entityId));
     }
 
     private isObjectIdExcluded(id: string): boolean {
         const path = id.startsWith(`${this.namespace}.`) ? id.substring(this.namespace.length + 1) : id;
-        return isObjectPathExcluded(path, this.excludeFilter);
+        return isObjectPathExcluded(path, this.entityFilter);
     }
 
     private onStateChange(id: string, state: ioBroker.State | null | undefined): void {
@@ -493,6 +557,10 @@ class HassAdapter extends Adapter {
             clearTimeout(this.syncDebounceTimeout);
             this.syncDebounceTimeout = null;
         }
+        if (this.retryTimeout) {
+            clearTimeout(this.retryTimeout);
+            this.retryTimeout = null;
+        }
         this.hass?.close();
         callback?.();
     }
@@ -585,8 +653,7 @@ class HassAdapter extends Adapter {
     /**
      * Deletes the state_boolean objects that versions before 2.4 created for every entity, of entities
      * that are not on/off (e.g. sensor). Only entities that HASS reported in this sync are checked, so an
-     * incomplete entity list (e.g. while HASS starts) deletes nothing. deleteStaleObjects does not find
-     * them: after a start of the adapter it only knows the objects of the current sync.
+     * incomplete entity list (e.g. while HASS starts) deletes nothing.
      */
     /**
      * Deletes the service objects that are not created anymore: all of them if the option is off,
@@ -721,7 +788,7 @@ class HassAdapter extends Adapter {
     /**
      * Deletes once after the start the objects under entities.* that are in the other structure,
      * e.g. after the option groupByDevice was switched. The objects are recognized by native.entity_id,
-     * so this is not limited by the sanity guard of deleteStaleObjects.
+     * so this is not limited by the DeleteGuard.
      */
     private async deleteObjectsOfOtherStructure(): Promise<number> {
         if (this.structureChecked || this.stopped) {
@@ -770,47 +837,27 @@ class HassAdapter extends Adapter {
         return deletedCount;
     }
 
-    private async deleteStaleObjects(expectedObjects: Set<string>): Promise<number> {
-        const objectsToDelete: string[] = [];
-        let knownCount = 0;
-        for (const id in this.hassObjects) {
-            if (
-                Object.prototype.hasOwnProperty.call(this.hassObjects, id) &&
-                id.startsWith(`${this.namespace}.entities.`)
-            ) {
-                knownCount++;
-                if (!expectedObjects.has(id)) {
-                    objectsToDelete.push(id);
-                }
-            }
-        }
-
-        // Sanity guard: if HASS returned a drastically smaller entity set than what we
-        // know (e.g. mid-startup after a restart), assume the data is incomplete and
-        // skip deletion. The next sync will retry.
-        if (knownCount > 10 && objectsToDelete.length > knownCount / 2) {
-            this.log.warn(
-                `Skipping deletion of ${objectsToDelete.length}/${knownCount} stale objects — HASS likely returned an incomplete state list. Will retry on next sync.`,
-            );
+    /** Deletes the objects under entities.* that are not synchronized anymore, keeping custom settings */
+    private async deleteObsoleteEntityObjects(expected: Set<string>): Promise<number> {
+        if (this.stopped) {
             return 0;
         }
-
+        let existing: Record<string, ioBroker.Object>;
+        try {
+            existing = await this.getAdapterObjectsAsync();
+        } catch (err) {
+            if (!this.stopped) {
+                this.log.warn(`Cannot read the objects of the instance: ${err}`);
+            }
+            return 0;
+        }
         let deletedCount = 0;
-        for (const id of objectsToDelete) {
+        for (const id of getObsoleteEntityObjectIds(this.namespace, existing, expected, hasCustomConfig)) {
             if (this.stopped) {
                 break;
             }
             try {
-                // Never auto-delete objects that hold user configuration like
-                // common.custom (history/influxdb/sql adapter settings) — losing
-                // those silently on a transient HASS hiccup would force the user
-                // to recreate them. See issue #165.
-                const existing = await this.getForeignObjectAsync(id);
-                if (hasCustomConfig(existing)) {
-                    this.log.debug(`Keeping "${id}" despite being stale: object holds custom adapter configuration`);
-                    continue;
-                }
-                await this.delObjectAsync(id);
+                await this.delForeignObjectAsync(id);
                 delete this.hassObjects[id];
                 deletedCount++;
             } catch (err) {
@@ -819,8 +866,49 @@ class HassAdapter extends Adapter {
                 }
             }
         }
-
         return deletedCount;
+    }
+
+    /** Writes or removes the JSON states host.all_entities and host.synced_entities */
+    private async updateHostStates(entities: HassEntity[]): Promise<void> {
+        const hostStates = [
+            {
+                id: 'host.all_entities',
+                name: 'All Home Assistant entities as JSON',
+                enabled: this.config.exposeAllEntitiesJson,
+                ids: entities.filter(entity => entity?.entity_id).map(entity => entity.entity_id),
+            },
+            {
+                id: 'host.synced_entities',
+                name: 'Synced Home Assistant entities as JSON',
+                enabled: this.config.exposeSyncedEntitiesJson,
+                ids: this.syncedEntityIds,
+            },
+        ];
+        try {
+            for (const { id, name, enabled, ids } of hostStates) {
+                if (!enabled) {
+                    if (await this.getObjectAsync(id)) {
+                        await this.delObjectAsync(id);
+                    }
+                    continue;
+                }
+                await this.setObjectNotExistsAsync('host', { type: 'channel', common: { name: 'Host' }, native: {} });
+                await this.setObjectNotExistsAsync(id, {
+                    type: 'state',
+                    common: { name, role: 'json', type: 'string', read: true, write: false },
+                    native: {},
+                });
+                await this.setStateChangedAsync(id, { val: JSON.stringify([...ids].sort()), ack: true });
+            }
+            if (!hostStates.some(state => state.enabled) && (await this.getObjectAsync('host'))) {
+                await this.delObjectAsync('host');
+            }
+        } catch (err) {
+            if (!this.stopped) {
+                this.log.warn(`Cannot write the host states: ${err}`);
+            }
+        }
     }
 
     private async parseStates(entities: HassEntity[], services: HassServices): Promise<void> {
@@ -1086,9 +1174,9 @@ class HassAdapter extends Adapter {
             : [];
         objs.push(...serviceObjects);
 
-        const deletedCount =
+        const canDelete = this.deleteGuard.check(entities.length, this.labelsComplete);
+        let deletedCount =
             (await this.deleteObjectsOfOtherStructure()) +
-            (await this.deleteStaleObjects(expectedObjects)) +
             (await this.deleteObsoleteBooleanStates(noBooleanStateIds)) +
             (await this.deleteObsoleteServiceObjects(
                 new Set(serviceObjects.map(obj => obj._id)),
@@ -1102,6 +1190,26 @@ class HassAdapter extends Adapter {
             return;
         }
         await this.syncStates(states);
+        if (this.stopped) {
+            return;
+        }
+
+        if (canDelete) {
+            deletedCount += await this.deleteObsoleteEntityObjects(expectedObjects);
+        } else {
+            this.log.debug(
+                `Not deleting obsolete objects yet (entities=${entities.length}, labels complete=${this.labelsComplete})`,
+            );
+            this.scheduleSyncRetry();
+        }
+
+        // With an incomplete snapshot the list of the synchronized entities is not reduced
+        if (canDelete || !this.syncedEntityIds.length) {
+            this.syncedEntityIds = entities
+                .filter(entity => entity && !this.isEntityExcluded(entity.entity_id))
+                .map(entity => entity.entity_id);
+        }
+        await this.updateHostStates(entities);
         if (this.stopped) {
             return;
         }
@@ -1136,133 +1244,6 @@ class HassAdapter extends Adapter {
         }
 
         this.initialSyncCompleted = true;
-    }
-
-    private async cleanupExcludedObjects(): Promise<void> {
-        if (!this.config.cleanupExcludedOnStart) {
-            return;
-        }
-        if (!this.excludeFilter.entityPatterns.length && !this.excludeFilter.objectPatterns.length) {
-            this.log.info('Cleanup skipped: no exclude patterns configured');
-            return;
-        }
-
-        let allObjects: Record<string, ioBroker.Object>;
-        try {
-            allObjects = await this.getAdapterObjectsAsync();
-        } catch (err) {
-            this.log.error(`Cleanup: failed to load adapter objects: ${err}`);
-            return;
-        }
-
-        const prefix = `${this.namespace}.entities.`;
-
-        // Group every object under entities.* of an excluded entity by its derived
-        // entity_id. We extract the entity_id from the object id (first two path
-        // components after the prefix) instead of native.entity_id — older objects
-        // from previous adapter versions may have been written as flat states without
-        // a parent channel and without native.entity_id, but their id still encodes
-        // the entity. Objects of not excluded entities that match an object path
-        // pattern (e.g. `entities.*.*.device_class`) are collected separately.
-        const matchedByEntity = new Map<string, string[]>();
-        const matchedObjectIds: string[] = [];
-
-        for (const id in allObjects) {
-            if (!Object.prototype.hasOwnProperty.call(allObjects, id) || !id.startsWith(prefix)) {
-                continue;
-            }
-            const rest = id.substring(prefix.length);
-            const parts = rest.split('.');
-            if (parts.length < 2) {
-                continue;
-            }
-            // Objects grouped by device (entities.<device>.<domain>_<object_id>) are found by native.entity_id
-            const nativeEntityId = allObjects[id]?.native?.entity_id;
-            const entityId =
-                typeof nativeEntityId === 'string' && nativeEntityId ? nativeEntityId : `${parts[0]}.${parts[1]}`;
-            if (this.isEntityExcluded(entityId)) {
-                const ids = matchedByEntity.get(entityId);
-                if (ids) {
-                    ids.push(id);
-                } else {
-                    matchedByEntity.set(entityId, [id]);
-                }
-            } else if (this.isObjectIdExcluded(id)) {
-                matchedObjectIds.push(id);
-            }
-        }
-
-        if (matchedByEntity.size === 0 && matchedObjectIds.length === 0) {
-            this.log.info('Cleanup: no existing objects matched exclude patterns');
-            return;
-        }
-
-        let deletedEntityCount = 0;
-        let deletedIdCount = 0;
-        let keptForCustomCount = 0;
-
-        for (const [entityId, ids] of matchedByEntity) {
-            // Custom-config protection: if any object of the entity holds common.custom
-            // (history/influxdb/sql), keep the whole entity, so no state loses its channel.
-            if (ids.some(id => hasCustomConfig(allObjects[id]))) {
-                keptForCustomCount++;
-                this.log.warn(
-                    `Cleanup: keeping entity "${entityId}" — has custom adapter config (history/influxdb/sql); remove it manually if you really want to drop it`,
-                );
-                continue;
-            }
-
-            // Delete sub-states first (longest ids), then any parent channel last.
-            const sortedIds = [...ids].sort((a, b) => b.length - a.length);
-            let entityFullyDeleted = true;
-            for (const id of sortedIds) {
-                try {
-                    await this.delObjectAsync(id);
-                    delete this.hassObjects[id];
-                    deletedIdCount++;
-                } catch (err) {
-                    entityFullyDeleted = false;
-                    this.log.error(`Cleanup: failed to delete "${id}": ${err}`);
-                }
-            }
-            if (entityFullyDeleted) {
-                deletedEntityCount++;
-                if (this.config.verboseFilterLog) {
-                    this.log.info(
-                        `Cleanup: deleted entity "${entityId}" (${ids.length} object${ids.length === 1 ? '' : 's'})`,
-                    );
-                }
-            }
-        }
-
-        for (const id of matchedObjectIds) {
-            if (hasCustomConfig(allObjects[id])) {
-                keptForCustomCount++;
-                this.log.warn(
-                    `Cleanup: keeping object "${id}" — has custom adapter config (history/influxdb/sql); remove it manually if you really want to drop it`,
-                );
-                continue;
-            }
-
-            try {
-                await this.delObjectAsync(id);
-                delete this.hassObjects[id];
-                deletedIdCount++;
-                if (this.config.verboseFilterLog) {
-                    this.log.info(`Cleanup: deleted object "${id}"`);
-                }
-            } catch (err) {
-                this.log.error(`Cleanup: failed to delete "${id}": ${err}`);
-            }
-        }
-
-        this.log.info(
-            `Cleanup: deleted ${deletedEntityCount} excluded entit${deletedEntityCount === 1 ? 'y' : 'ies'} (${deletedIdCount} object${deletedIdCount === 1 ? '' : 's'} total)${
-                keptForCustomCount > 0
-                    ? `, kept ${keptForCustomCount} entit${keptForCustomCount === 1 ? 'y' : 'ies'}/object${keptForCustomCount === 1 ? '' : 's'} with custom config (see warnings above)`
-                    : ''
-            }`,
-        );
     }
 
     /**
@@ -1439,23 +1420,14 @@ class HassAdapter extends Adapter {
         this.config.host ||= '127.0.0.1';
         this.config.port = parseInt(String(this.config.port), 10) || 8123;
 
-        const rawPatterns = (this.config.excludePatterns || '').toString();
-        const stringPatterns = rawPatterns
-            .split(/\r?\n/)
-            .map(s => s.trim())
-            .filter(line => line.length > 0 && !line.startsWith('#'));
-
-        this.excludeFilter = buildExcludeFilter(stringPatterns, this.namespace);
-
-        if (stringPatterns.length === 0) {
-            this.log.info('Entity filter inactive (no exclude patterns configured)');
-        } else {
-            this.log.info(
-                `Entity filter active: ${stringPatterns.length} pattern(s) loaded: ${stringPatterns.join(', ')}`,
-            );
+        this.entityFilter = buildEntityFilter(this.config);
+        for (const error of this.entityFilter.errors) {
+            this.log.warn(error);
         }
-
-        await this.cleanupExcludedObjects();
+        const { whitelist, blacklist, pathBlacklist, labelWhitelist, labelBlacklist } = this.entityFilter;
+        this.log.info(
+            `Entity filter: whitelist=${whitelist.length}, blacklist=${blacklist.length + pathBlacklist.length}, labelWhitelist=${labelWhitelist.length}, labelBlacklist=${labelBlacklist.length}`,
+        );
 
         await this.setStateAsync('info.connection', false, true);
 
@@ -1504,6 +1476,7 @@ class HassAdapter extends Adapter {
             if (!this.hassConnected) {
                 this.log.debug('Connected');
                 this.hassConnected = true;
+                this.deleteGuard.connected();
                 this.setStateAsync('info.connection', true, true).catch(err => {
                     if (!this.stopped) {
                         this.log.warn(`Cannot set connection state: ${err}`);
@@ -1581,6 +1554,7 @@ class HassAdapter extends Adapter {
             if (this.hassConnected) {
                 this.log.debug('Disconnected');
                 this.hassConnected = false;
+                this.deleteGuard.disconnected();
                 this.setStateAsync('info.connection', false, true).catch(err => {
                     if (!this.stopped) {
                         this.log.warn(`Cannot set connection state: ${err}`);
