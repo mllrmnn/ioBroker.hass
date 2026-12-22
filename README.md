@@ -166,7 +166,7 @@ with object path patterns (see above).
 
 <!--
 	Placeholder for the next version (at the beginning of the line):
-	### **WORK IN PROGRESS**
+	### 2.4.2-fork.1 (2026-12-22)
 -->
 
 ## Changelog

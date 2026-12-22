@@ -1,7 +1,7 @@
 {
   "common": {
     "name": "hass",
-    "version": "2.4.1",
+    "version": "2.4.2-fork.1",
     "titleLang": {
       "en": "Home Assistant",
       "de": "Home Assistant",
@@ -29,6 +29,19 @@
       "uk": "Підключення Home Assistant для ioBroker"
     },
     "news": {
+      "2.4.2-fork.1": {
+        "en": "Fork: regex filters for entity_ids and labels, cleanup with delete protection, optional JSON states of the entities",
+        "de": "Fork: Regex-Filter für entity_ids und Labels, Aufräumen mit Löschschutz, optionale JSON-States der Entitäten",
+        "ru": "Форк: фильтры по регулярным выражениям для entity_id и меток, очистка с защитой от удаления, необязательные JSON-состояния сущностей",
+        "pt": "Fork: filtros regex para entity_id e etiquetas, limpeza com proteção contra exclusão, estados JSON opcionais das entidades",
+        "nl": "Fork: regex-filters voor entity_ids en labels, opschonen met verwijderbeveiliging, optionele JSON-states van de entiteiten",
+        "fr": "Fork : filtres regex pour les entity_id et les étiquettes, nettoyage protégé contre la suppression, états JSON facultatifs des entités",
+        "it": "Fork: filtri regex per entity_id ed etichette, pulizia con protezione dalla cancellazione, stati JSON opzionali delle entità",
+        "es": "Fork: filtros regex para entity_id y etiquetas, limpieza con protección contra borrado, estados JSON opcionales de las entidades",
+        "pl": "Fork: filtry regex dla entity_id i etykiet, czyszczenie z ochroną przed usuwaniem, opcjonalne stany JSON encji",
+        "uk": "Форк: фільтри регулярних виразів для entity_id та міток, очищення із захистом від видалення, необов'язкові JSON-стани сутностей",
+        "zh-cn": "分支版：针对 entity_id 和标签的正则过滤器、带删除保护的清理、可选的实体 JSON 状态"
+      },
       "2.4.1": {
         "en": "New option \"Group entities by Home Assistant device\": the entities of a device are created below a device object `entities.<device_id>` (default off, the object IDs stay unchanged). Switching the option changes the object IDs (#245)",
         "de": "Neue Option „Objekte nach Home Assistant-Gerät gruppieren“: Die Entitäten eines Geräts werden untergeordnet. <device_id>`(Standard aus, Objektkennungen unverändert). Die Option ändert die Objekt-IDs (#245)",
